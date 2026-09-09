@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图床索引 · image.gbkgov.cn</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--fg:#e7e9ee;--mut:#8b93a7;--acc:#4c8dff;--bd:#252a35}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+header{padding:24px 20px 14px;border-bottom:1px solid var(--bd)}
+h1{margin:0 0 4px;font-size:20px}
+.sub{margin:0 0 14px;color:var(--mut);font-size:13px}
+#q{width:100%;max-width:420px;padding:8px 12px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg);outline:none}
+#q:focus{border-color:var(--acc)}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding:14px 20px;border-bottom:1px solid var(--bd)}
+.tab{padding:6px 12px;border:1px solid var(--bd);border-radius:999px;background:transparent;color:var(--mut);cursor:pointer;font-size:13px}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.tab .n{opacity:.7;margin-left:4px}
+main{padding:20px}
+section{margin-bottom:28px}
+h2{font-size:15px;margin:0;display:flex;align-items:baseline;gap:8px}
+h2 code{color:var(--mut);font-weight:400;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px}
+figure{margin:0;background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+figure img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#0b0d11;cursor:zoom-in}
+figcaption{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:12px;color:var(--mut)}
+figcaption span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--bd);background:transparent;color:var(--mut);border-radius:6px;padding:2px 6px;cursor:pointer;font-size:11px}
+.btn:hover{color:var(--fg);border-color:var(--acc)}
+.empty{color:var(--mut);font-size:13px;margin-top:10px}
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:9}
+#lb[hidden]{display:none}
+#lb img{max-width:92vw;max-height:78vh;object-fit:contain}
+#lb .bar{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:12px;max-width:92vw}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--acc);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+footer{padding:0 20px 30px;color:var(--mut);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>图床索引</h1>
+  <p class="sub">image.gbkgov.cn · <span id="total"></span></p>
+  <input id="q" type="search" placeholder="搜索路径或文件名，如 maho、people/blend、3.jpg">
+</header>
+<nav id="tabs"></nav>
+<main id="content"></main>
+<footer>点击缩略图查看大图，方向键切换，Esc 关闭。</footer>
+
+<div id="lb" hidden>
+  <img id="lbImg" alt="">
+  <div class="bar">
+    <span id="lbName"></span>
+    <button class="btn" data-copy="url">复制链接</button>
+    <button class="btn" data-copy="md">复制 Markdown</button>
+    <button class="btn" data-copy="html">复制 HTML</button>
+    <button class="btn" id="lbClose">关闭</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+/* MANIFEST:BEGIN 由 build-index.js 生成，请勿手改 */
+const BASE = "https://image.gbkgov.cn/";
+const DATA = {
+  "animals": [],
+  "architecture": [],
+  "food": [],
+  "landscapes": [],
+  "lifestyle": [],
+  "nature": [],
+  "people/blend": ["1.jpg","2.jpg","3.jpg","4.jpg","5.jpg","6.jpg","7.jpg","8.jpg","9.jpg","10.jpg","11.jpg","12.jpg","13.jpg"],
+  "people/maho": ["1.jpg","2.jpg","3.jpg","4.jpg","5.jpg","6.jpg","7.jpg","8.jpg","9.jpg","10.jpg","11.jpg","12.jpg","13.jpg","14.jpg","15.jpg","16.jpg","17.jpg","18.jpg","19.jpg","20.jpg","21.jpg","22.jpg"],
+  "people/other": ["1.jpg","2.jpg","3.jpg"],
+  "still-life": [],
+  "street": [],
+  "travel": []
+};
+/* MANIFEST:END */
+</script>
+<script>
+const dirs = Object.keys(DATA);
+const cats = [...new Set(dirs.map(d => d.split("/")[0]))];
+const countOf = c => dirs.filter(d => d === c || d.startsWith(c + "/"))
+                        .reduce((n, d) => n + DATA[d].length, 0);
+const total = dirs.reduce((n, d) => n + DATA[d].length, 0);
+document.getElementById("total").textContent = `${cats.length} 个分类 / ${total} 张图片`;
+
+const tabs = document.getElementById("tabs");
+const content = document.getElementById("content");
+let active = "all", query = "";
+let flat = [];   // 当前可见图片，供大图切换使用
+let index = 0;
+
+function buildTabs() {
+  const items = [["all", "全部", total], ...cats.map(c => [c, c, countOf(c)])];
+  tabs.innerHTML = items.map(([id, label, n]) =>
+    `<button class="tab" data-cat="${id}">${label}<span class="n">${n}</span></button>`).join("");
+  tabs.querySelectorAll(".tab").forEach(b => {
+    b.classList.toggle("on", b.dataset.cat === active);
+    b.onclick = () => { active = b.dataset.cat; buildTabs(); render(); };
+  });
+}
+
+function render() {
+  flat = [];
+  const q = query.trim().toLowerCase();
+  const shown = dirs.filter(d => active === "all" || d === active || d.startsWith(active + "/"));
+  const html = shown.map(dir => {
+    const files = DATA[dir].filter(f => !q || (dir + "/" + f).toLowerCase().includes(q));
+    if (q && !files.length) return "";
+    const cells = files.map(f => {
+      const path = dir + "/" + f, i = flat.length;
+      flat.push(path);
+      return `<figure>
+        <img loading="lazy" src="${BASE}${path}" alt="${path}" data-i="${i}">
+        <figcaption><span title="${path}">${f}</span>
+          <button class="btn" data-url="${BASE}${path}">复制</button></figcaption>
+      </figure>`;
+    }).join("");
+    return `<section>
+      <h2>${dir}<code>${files.length} 张</code></h2>
+      ${files.length ? `<div class="grid">${cells}</div>` : `<p class="empty">暂无图片</p>`}
+    </section>`;
+  }).join("");
+  content.innerHTML = html || `<p class="empty">没有匹配的图片。</p>`;
+  content.querySelectorAll("img").forEach(im => im.onclick = () => openLb(+im.dataset.i));
+  content.querySelectorAll("[data-url]").forEach(b =>
+    b.onclick = () => copy(b.dataset.url, "链接已复制"));
+}
+</script>
+<script>
+const lb = document.getElementById("lb");
+const lbImg = document.getElementById("lbImg");
+const lbName = document.getElementById("lbName");
+const toast = document.getElementById("toast");
+let toastTimer;
+
+function openLb(i) {
+  if (!flat.length) return;
+  index = (i + flat.length) % flat.length;
+  lbImg.src = BASE + flat[index];
+  lbName.textContent = `${index + 1}/${flat.length}  ${flat[index]}`;
+  lb.hidden = false;
+}
+function closeLb() { lb.hidden = true; lbImg.src = ""; }
+
+function copy(text, msg) {
+  const done = () => {
+    toast.textContent = msg;
+    toast.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("on"), 1400);
+  };
+  if (navigator.clipboard && location.protocol !== "file:") {
+    navigator.clipboard.writeText(text).then(done, () => fallback(text, done));
+  } else fallback(text, done);
+}
+function fallback(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  document.execCommand("copy"); ta.remove(); done();
+}
+
+lb.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
+  const url = BASE + flat[index], name = flat[index].split("/").pop();
+  const map = {
+    url: [url, "链接已复制"],
+    md: [`![${name}](${url})`, "Markdown 已复制"],
+    html: [`<img src="${url}" alt="${name}">`, "HTML 已复制"]
+  };
+  copy(...map[b.dataset.copy]);
+});
+document.getElementById("lbClose").onclick = closeLb;
+lb.onclick = e => { if (e.target === lb) closeLb(); };
+document.addEventListener("keydown", e => {
+  if (lb.hidden) return;
+  if (e.key === "Escape") closeLb();
+  if (e.key === "ArrowRight") openLb(index + 1);
+  if (e.key === "ArrowLeft") openLb(index - 1);
+});
+document.getElementById("q").oninput = e => { query = e.target.value; render(); };
+
+buildTabs();
+render();
+</script>
+</body>
+</html>
